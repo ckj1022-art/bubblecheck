@@ -60,7 +60,7 @@
    BCJ：訂正紀錄本。每位同學的每份作業記一個數字：正的＝那個時間訂正好了、負的＝那個時間收回了，永遠以比較新的為準。
         加點完全照這本算：同一筆收到幾次都只有一點，少收到的之後補上也不會漏。存在這台電腦（cd-bcj:班級），登入雲端就和其他裝置互補。
    BcSync：訂正板的作業和紀錄本一起和雲端同步。用「上次同步的樣子」比對，兩邊各自新增、訂正的都會留下；沒網路就先留在這台，連上再補送。 */
-var CD_SYNC_V = 2;   // 同步規則的版本：雲端比這台新，代表這台還是舊程式，要先重新整理
+var CD_SYNC_V = 3;   // 同步規則的版本：雲端比這台新，代表這台還是舊程式，要先重新整理
 var BCJ = (function () {
   var KEEP = 30 * 864e5, K = function (c) { return 'cd-bcj:' + c; }, SK = function (c) { return 'cd-bcsnap:' + c; };
   function get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
