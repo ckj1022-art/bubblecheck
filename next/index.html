@@ -188,13 +188,13 @@ BCJ.role('app');
   /* ---------- 和 Bubble Check 畫面接起來 ---------- */
   function flush(fn) { try { ReactDOM.flushSync(fn || function () {}); } catch (e) { if (fn) fn(); } }
   function setStore(fn) { flush(); ext = true; try { flush(function () { window.__bcSet(fn); }); } finally { ext = false; } }   // 先讓老師剛點的寫進去，再套用雲端的
-  window.__bcExt = function (fn) { flush(); ext = true; try { flush(fn); } finally { ext = false; } };
-  window.__bcBefore = function (e) {   // 每次資料有變（寫進這台之前）：比對這次改了什麼，記進訂正紀錄本
+  window.__bcExt = function (fn) { if (frozen) return; flush(); ext = true; try { flush(fn); } finally { ext = false; } };
+  window.__bcBefore = function (e) { if (frozen) return;   // 每次資料有變（寫進這台之前）：比對這次改了什麼，記進訂正紀錄本
     (e.classes || []).forEach(function (c) { var o = prev ? prev.classes.find(function (x) { return x.id === c.id; }) : null; if (prev && (!o || o === c)) return;
       var a = prev ? BCJ.snap(o) : BCJ.snapGet(c.id); if (a && !ext) BCJ.diff(c.id, a, c); BCJ.snapSet(c.id, BCJ.snap(c)); });
     var was = prev; prev = e; if (!ext && was) seats(was, e); if (!ext && X.S) setTimeout(function () { if (X.S && X.S.bc) X.S.bc.soon(); }, 0); };
   /* 紀錄本說訂正好了、作業卻還掛著（儀表板的紙條沒收到）：補拿掉 */
-  setInterval(function () { if (!prev || document.querySelector('[data-modal]')) return; prev.classes.forEach(function (c) { var J = null, hit = {}, n = 0; c.students.forEach(function (s) { (s.tasks || []).forEach(function (t) { var b = BCJ.batch(t); if (!/^\d{10,}\|/.test(b)) return; J = J || BCJ.read(c.id); var v = (J.m[b] || {})[s.id] || 0; if (v > 0 && v >= (+t.createdAt || 0) && Date.now() - v > 5000) { hit[t.id] = 1; n++; } }); });
+  setInterval(function () { if (!prev || frozen || document.querySelector('[data-modal]')) return; prev.classes.forEach(function (c) { var J = null, hit = {}, n = 0; c.students.forEach(function (s) { (s.tasks || []).forEach(function (t) { var b = BCJ.batch(t); if (!/^\d{10,}\|/.test(b)) return; J = J || BCJ.read(c.id); var v = (J.m[b] || {})[s.id] || 0; if (v > 0 && v >= (+t.createdAt || 0) && Date.now() - v > 5000) { hit[t.id] = 1; n++; } }); });
     if (n) setStore(function (M) { return Object.assign({}, M, { classes: M.classes.map(function (x) { return x.id !== c.id ? x : Object.assign({}, x, { students: x.students.map(function (s) { return Object.assign({}, s, { tasks: s.tasks.filter(function (t) { return !hit[t.id]; }) }); }) }); }) }); }); }); }, 4000);
   function linked() { return X.S && prev ? prev.classes.find(function (c) { return c.id === X.S.id; }) || null : null; }
   /* ---------- 名單：座號和空號跟著雲端班級；導師在這裡改，也會送回去 ---------- */
@@ -220,10 +220,58 @@ BCJ.role('app');
     setStore(function (M) { var has = M.classes.some(function (x) { return x.id === nid; }); return Object.assign({}, M, { currentId: nid, classes: has ? M.classes.slice() : M.classes.concat([{ id: nid, name: S.name, students: want().map(function (i) { return { id: i, tasks: [] }; }) }]) }); });
     applyRoster(); if (S.bc) S.bc.soon();
   }
+  /* ---------- 登出期間的變動 ----------
+     登出時把這台的作業拍一張快照。再登入、要連上班級以前先比對：有變動就問老師要不要放進班級；選「不要」就把這一班放回登出前，再接上雲端。
+     儀表板有自己的快照（裡面也有作業），兩邊互相通知哪一班已經處理過，不會問兩次，也不會互相蓋掉 */
+  var OM = 'bc-next-out', BK = 'homework-fix-board-v2', DS = { t: 'aquarium-classroom-v1', s: 'class-dashboard-subject-v1' }, frozen = false, ask = null;
+  function pj(t) { try { return JSON.parse(t || 'null'); } catch (e) { return null; } }
+  function kv(k, v) { return new Promise(function (res, rej) { var r = indexedDB.open('cd-logout', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); }; r.onerror = function () { rej(r.error); }; r.onsuccess = function () { var db = r.result, tx = db.transaction('kv', v === undefined ? 'readonly' : 'readwrite'), st = tx.objectStore('kv'), q = v === undefined ? st.get(k) : v === null ? st.delete(k) : st.put(v, k); tx.oncomplete = function () { db.close(); res(q.result); }; tx.onerror = tx.onabort = function () { db.close(); rej(tx.error); }; }; }); }
+  function dump(f) { var o = {}; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (f(k)) o[k] = localStorage.getItem(k); } return o; }
+  function mineK(k) { return k === BK || /^cd-bc/.test(k) || /^cd-(next|s)-.*bcmap$/.test(k); }
+  function dashK(w) { return function (k) { return k === DS[w] || k === BK || k === 'rcl-bc-inbox' || /^cd-bc/.test(k) || (w === 's' ? /^(sfarm-|cd-s-)/ : /^(fishFarm|cd-next-)/).test(k); }; }
+  function mark(k) { var o = gj(k); return o && Array.isArray(o.c) ? o : null; }
+  function kind(base) { return base.indexOf('/subj/') > 0 ? 's' : 't'; }
+  function cls(A, id) { return ((pj(A[BK]) || {}).classes || []).find(function (c) { return c.id === id; }) || null; }
+  function maps(A, uid) { var o = Object.assign({}, pj(A['cd-bclink']) || {}); for (var k in A) if (/bcmap$/.test(k)) { var m = pj(A[k]) || {}; for (var c in m) { var b = 'classes/' + c + (k === 'cd-next-bcmap' ? '' : '/subj/' + uid); if (!o[b]) o[b] = m[c]; } } for (var x in o) if (!cls(A, o[x])) delete o[x]; return o; }
+  function part(A, B, list) {   // A 裡面，這幾班的作業和紀錄換成 B 的
+    var o = Object.assign({}, A), a = pj(A[BK]) || { classes: [] }; a.classes = a.classes || [];
+    list.forEach(function (x) { var y = cls(B, x.id), i = a.classes.findIndex(function (c) { return c.id === x.id; }), own = function (k) { return k.indexOf('cd-bcj:' + x.id + ':') === 0 || k === 'cd-bcsnap:' + x.id || k === 'cd-bcrec:' + x.base; }; if (y) { if (i < 0) a.classes.push(y); else a.classes[i] = y; } else if (i >= 0) a.classes.splice(i, 1);
+      Object.keys(o).forEach(function (k) { if (own(k)) delete o[k]; }); for (var k in B) if (own(k)) o[k] = B[k]; });
+    o[BK] = JSON.stringify(a); return o; }
+  function hold(base, cid) { var o = mark(OM), d; if (o && o.c.indexOf(base) >= 0) return { k: 'bc:snap', at: o.at }; d = mark(DS[kind(base)] + '-out'); return d && d.c.indexOf(cid) >= 0 && (d.bc || []).indexOf(base) < 0 ? { k: DS[kind(base)] + ':snap', at: d.at } : null; }
+  function settle(base, cid) { var o = mark(OM), k = DS[kind(base)] + '-out', d = mark(k); if (o) { o.c = o.c.filter(function (b) { return b !== base; }); sj(OM, o.c.length ? o : null); if (!o.c.length) kv('bc:snap', null).catch(function () {}); }
+    if (d && d.c.indexOf(cid) >= 0 && (d.bc || []).indexOf(base) < 0) { d.bc = (d.bc || []).concat(base); sj(k, d); } }
+  async function snapOut(uid) {
+    if (frozen) return; flush(); var N = dump(mineK), L = maps(N, uid), at = Date.now(), old = mark(OM);
+    try { var c = Object.keys(L); if (old) { var A = await kv('bc:snap'), M = A ? maps(A, uid) : {}, keep = old.c.filter(function (b) { return M[b]; }); if (A) N = part(N, A, keep.map(function (b) { return { id: M[b], base: b }; })); c = c.concat(keep.filter(function (b) { return c.indexOf(b) < 0; })); at = keep.length ? old.at : at; }   // 上次的還沒問完又登出：沿用上次的樣子
+      if (c.length) { await kv('bc:snap', N); sj(OM, { at: at, c: c }); draw(); } } catch (e) { console.warn('登出快照失敗', e); }
+    setTimeout(async function () {   // 儀表板這時沒開著：幫它也拍一張，之後打開亂試再登入才問得到
+      for (var w in DS) try { var K = DS[w] + '-out'; if (X.user || !localStorage.getItem(DS[w]) || mark(K)) continue; var D = dump(dashK(w)), ids = []; for (var k in D) if (/^cd-(next|s-.+)-class$/.test(k)) { var v = pj(D[k]); if (v && v.id) ids.push(v.id); } if (!ids.length) continue; await kv(DS[w] + ':snap', D); if (!mark(K)) sj(K, { at: at, c: ids }); } catch (e) { console.warn(e); } }, 2000);
+  }
+  function journal(A, id) { var o = {}; ['app', 'dash'].forEach(function (w) { var m = (pj(A['cd-bcj:' + id + ':' + w]) || {}).m || {}; for (var b in m) for (var s in m[b]) { var k = s + '~' + b, v = +m[b][s]; if (Math.abs(v) > Math.abs(o[k] || 0)) o[k] = v; } }); return o; }
+  function changed(A, B, id) {
+    var a = cls(A, id), b = cls(B, id), out = [], add = 0, del = 0, T = function (c) { var o = {}; c.students.forEach(function (s) { (s.tasks || []).forEach(function (t) { o[s.id + '~' + t.id] = 1; }); }); return o; }; if (!b) return ['這一班被刪掉了'];
+    var x = T(a), y = T(b), k; for (k in y) if (!x[k]) add++; for (k in x) if (!y[k]) del++; if (add) out.push('多登記 ' + add + ' 份作業'); if (del) out.push(del + ' 份作業被訂正或刪掉'); if (sig(a) !== sig(b)) out.push('座號有增減');
+    if (!add && !del) { var p = journal(A, id), q = journal(B, id), n = 0; for (k in q) if ((q[k] > 0) !== (p[k] > 0)) n++; if (n) out.push('訂正紀錄 ' + n + ' 筆'); } return out; }
+  function gate(c, base) { if (ask) return; var me = ask = { c: c, base: base, close: null }; draw(); asking(me).catch(function (e) { console.warn(e); return true; }).then(function (go) { if (ask === me) ask = null; if (go && X.user && X.classes.some(function (x) { return x.id === c.id; })) use(c, true); draw(); }); }
+  async function asking(me) {
+    var c = me.c, base = me.base, h = hold(base, c.id); if (!h) return true; var A = await kv(h.k); if (!hold(base, c.id)) return true; flush(); var B = dump(mineK), id = A && maps(A, X.user && X.user.uid)[base], d = id ? changed(A, B, id) : [];
+    if (!d.length) { settle(base, c.id); return true; }
+    var yes = await dialog(me, c.name, h.at, d); if (yes === null) return !!X.user; if (yes) { settle(base, c.id); return true; }
+    flush(); B = dump(mineK); await kv('bc:trial', B).catch(function () {}); frozen = true; var N = part(B, A, [{ id: id, base: base }]), L = pj(N['cd-bclink']) || {}; L[base] = id; N['cd-bclink'] = JSON.stringify(L);
+    var put = function (X1, Y) { Object.keys(Y).forEach(function (k) { if (!(k in X1)) localStorage.removeItem(k); }); for (var k in X1) if (localStorage.getItem(k) !== X1[k]) localStorage.setItem(k, X1[k]); };
+    try { put(N, B); } catch (e) { try { put(B, N); } catch (z) {} frozen = false; toast('放回登出前的作業失敗，先維持現在的內容，也還沒同步'); return false; }
+    sj(CUR, { id: c.id }); settle(base, c.id); await new Promise(function (r) { setTimeout(r, 150); }); location.reload(); return new Promise(function () {});
+  }
+  function dialog(me, name, at, d) { return new Promise(function (res) { var t = new Date(at), p = function (n) { return ('0' + n).slice(-2); }, w = document.createElement('div'), B = 'flex:1 1 150px;min-height:48px;padding:10px 14px;border-radius:14px;font:700 16px/1.35 sans-serif;'; w.id = 'cxAsk'; w.setAttribute('data-modal', ''); w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'cxAskT');
+      w.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(40,28,20,.55)';
+      w.innerHTML = '<div style="width:100%;max-width:440px;max-height:88vh;overflow:auto;padding:24px;border-radius:24px;background:#fffaf0;color:#4a2e22;box-shadow:0 18px 50px rgba(40,20,10,.35)"><h2 id="cxAskT" style="font:800 20px/1.4 sans-serif;margin:0 0 10px">登出期間的變動，要放進「' + esc(name) + '」嗎？</h2><p style="font:500 15px/1.7 sans-serif;margin:0 0 12px">從 ' + (t.getMonth() + 1) + '/' + t.getDate() + ' ' + p(t.getHours()) + ':' + p(t.getMinutes()) + ' 登出後，這台的作業有變動：</p><p style="font:700 16px/1.6 sans-serif;margin:0 0 12px;padding:10px 14px;border-radius:14px;background:#f6e7cc">' + esc(d.join('、')) + '</p><p style="font:500 14px/1.7 sans-serif;margin:0 0 18px">放進去，其他電腦和手機也會跟著變。選「不要」，這一班的作業會回到登出前，再接上雲端最新的內容。</p><div style="display:flex;flex-wrap:wrap;gap:10px"><button type="button" data-n style="' + B + 'background:#eadcc2;color:#4a2e22">不要，回到登出前</button><button type="button" data-y style="' + B + 'background:#2f7a5c;color:#fff">放進班級</button></div></div>';
+      var done = me.close = function (v) { if (!w.isConnected) return; w.remove(); me.close = null; res(v); }; w.querySelector('[data-y]').onclick = function () { done(true); }; w.querySelector('[data-n]').onclick = function () { done(false); }; document.body.appendChild(w); w.querySelector('[data-y]').focus({ preventScroll: true }); }); }
+  window.addEventListener('storage', function (e) { if (e.key === 'bc-next-reload' && e.newValue) { frozen = true; location.reload(); return; } if (ask && ask.close && (e.key === OM || /-out$/.test(e.key || '')) && !hold(ask.base, ask.c.id)) ask.close(null); });   // 儀表板那邊已經回答過了
   /* ---------- 連上某一個雲端班級 ---------- */
   function drop() { var S = X.S; if (!S) return; X.S = null; roster = null; rosterOk = false; X.sync = 'off'; S.un.forEach(function (f) { try { f(); } catch (e) {} }); if (S.lead) S.lead.stop(); if (S.bc) S.bc.stop(); window.__bcCloud = false; setStore(function (M) { return Object.assign({}, M); }); pill(); }
-  function use(c) {
-    var role = c.subj && c.subj[X.user.uid] ? 'subj' : 'own', base = role === 'subj' ? 'classes/' + c.id + '/subj/' + X.user.uid : 'classes/' + c.id; if (X.S && X.S.base === base) return; drop();
+  function use(c, sure) {
+    var role = c.subj && c.subj[X.user.uid] ? 'subj' : 'own', base = role === 'subj' ? 'classes/' + c.id + '/subj/' + X.user.uid : 'classes/' + c.id; if (X.S && X.S.base === base) return; if (!sure && (ask || hold(base, c.id))) { if (!ask) { drop(); gate(c, base); } return; } drop();
     var S = X.S = { cid: c.id, name: c.name, role: role, base: base, id: null, un: [], bc: null, lead: null }; sj(CUR, { id: c.id }); window.__bcCloud = true; X.sync = 'send';
     if (role === 'own' && !gj('cd-next-class')) sj('cd-next-class', { id: c.id, name: c.name, role: 'own' });   // 這台的儀表板還沒選過班級：一起選好
     var ok = function () { return X.S === S; };
@@ -266,7 +314,7 @@ BCJ.role('app');
     } catch (e) { X.err = msg(e); clearTimeout(X.rt); X.rt = setTimeout(function () { if (X.user === u && !X.S) refresh(); }, 15000); } draw();
   }
   async function boot() { if (X.st !== 'off' && X.st !== 'fail') return; X.st = 'loading'; draw(); try { await load(); } catch (e) { X.st = 'fail'; draw(); return; }
-    X.api.onUser(function (u) { X.user = u || null; X.profile = null; X.classes = []; X.st = u ? 'in' : 'out'; if (!u) drop(); draw(); if (u) refresh(); }); }
+    X.api.onUser(function (u) { if (!u && X.user) snapOut(X.user.uid); X.user = u || null; if (!u && ask && ask.close) ask.close(null); X.profile = null; X.classes = []; X.st = u ? 'in' : 'out'; if (!u) drop(); draw(); if (u) refresh(); }); }
   async function act(fn) { if (X.busy) return; X.busy = true; X.err = ''; draw(); try { await fn(); } catch (e) { X.err = msg(e); } X.busy = false; draw(); }
   /* ---------- 畫面 ---------- */
   function toast(t) { var d = document.createElement('div'); d.textContent = t; d.style.cssText = 'position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9998;width:max-content;max-width:min(92vw,520px);padding:12px 20px;border-radius:16px;background:rgba(40,30,24,.94);color:#fff;font:600 15px/1.5 sans-serif'; document.body.appendChild(d); setTimeout(function () { d.remove(); }, 4200); }
@@ -278,7 +326,7 @@ BCJ.role('app');
     if (X.st === 'off' || X.st === 'loading') return '<p class="' + N + '">連線中…</p>';
     if (X.st === 'fail') return '<p class="' + N + '">目前連不上帳號服務，原本的功能都能照常使用。</p><button type="button" data-cx="boot" class="' + L + ' self-start">再試一次</button>';
     if (X.st === 'out') { if (inApp) return '<p class="' + N + '">LINE、FB 裡面的瀏覽器不能用 Google 登入。請按右上角選單，改用 Safari 或 Chrome 打開這個網頁。</p>';
-      h = '<button type="button" data-cx="google" class="' + A + ' w-full"' + dis + '>用 Google 帳號登入</button><p class="' + N + '">和班級儀表板同一個帳號。登入後，手機登記、戳掉，教室的儀表板會跟著更新、加點。不登入也能照原本的方式使用。</p>' + err;
+      h = '<button type="button" data-cx="google" class="' + A + ' w-full"' + dis + '>用 Google 帳號登入</button><p class="' + N + '">和班級儀表板同一個帳號。登入後，手機登記、戳掉，教室的儀表板會跟著更新、加點。不登入也能照原本的方式使用。</p>' + (mark(OM) || mark(DS.t + '-out') || mark(DS.s + '-out') ? '<p class="' + N + '"><b>現在是登出狀態。</b>登出後在這台登記或訂正的作業，再登入時會先問你要不要放進班級。</p>' : '') + err;
       return h + (X.mail ? '<div class="flex flex-col gap-2"><input data-f="mail" type="email" autocomplete="username" placeholder="Email" class="' + I + '"><input data-f="pw" type="password" autocomplete="current-password" placeholder="密碼（至少 6 個字）" class="' + I + '"><div class="flex gap-2"><button type="button" data-cx="login" class="' + L + ' flex-1"' + dis + '>登入</button><button type="button" data-cx="signup" class="' + L + ' flex-1"' + dis + '>註冊新帳號</button></div></div>' : '<button type="button" data-cx="mail" class="self-center ' + U + '">改用 Email 登入</button>'); }
     h = '<div class="flex items-center justify-between gap-2"><span class="min-w-0 truncate text-sm font-semibold">' + esc(X.user.email || X.user.displayName) + '</span><button type="button" data-cx="out" class="shrink-0 ' + U + '"' + dis + '>登出</button></div>';
     if (!X.profile) return h + (err || '<p class="' + N + '">讀取帳號資料中…</p>');
