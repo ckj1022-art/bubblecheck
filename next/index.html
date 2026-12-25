@@ -306,15 +306,25 @@ BCJ.role('app');
   }
   function msg(e) { var c = (e && e.code) || ''; return ({ 'permission-denied': '沒有權限（帳號可能還沒開通）', 'auth/invalid-credential': 'Email 或密碼不對', 'auth/wrong-password': 'Email 或密碼不對', 'auth/user-not-found': '找不到這個帳號，請先按「註冊新帳號」', 'auth/email-already-in-use': '這個 Email 已經註冊過了，直接登入就好', 'auth/weak-password': '密碼至少要 6 個字', 'auth/invalid-email': 'Email 格式不對', 'auth/popup-closed-by-user': '登入視窗被關掉了，請再按一次', 'auth/cancelled-popup-request': '登入視窗被關掉了，請再按一次', 'auth/popup-blocked': '瀏覽器擋住了登入視窗，請允許彈出視窗後再按一次', 'auth/network-request-failed': '網路連不上，請稍後再試', 'unavailable': '網路連不上，請稍後再試', 'auth/unauthorized-domain': '這個網址還沒開放登入' })[c] || ('發生錯誤：' + (c || (e && e.message) || e)); }
   function approved() { return !!(X.profile && X.profile.approved) || X.classes.length > 0; }   // 已經是某個班的老師，就一定開通過；能不能建立班級由雲端規則把關
+  var MAX = 6;   // 每個帳號最多建立幾個班（加入導師的班不算）
+  function full() { return X.classes.filter(function (c) { return c.owner === (X.user || {}).uid; }).length >= MAX; }
+  function watchMe() {   // 等待開通時：一開通這裡自動就能用
+    var id = X.user && X.profile && !approved() ? X.user.uid : ''; if (id === X.meId) return; if (X.meOff) { try { X.meOff(); } catch (e) {} X.meOff = null; } X.meId = id; if (!id) return;
+    X.meOff = X.api.onP('users/' + id, function (d) { if (!d || !X.user || X.user.uid !== id) return; var p = X.profile || {}; if (!!d.approved !== !!p.approved || !!d.rejected !== !!p.rejected) refresh(); }, function () {}); }
+  function keep(f) { X.form = { name: f('nm').slice(0, 20), school: f('sc').slice(0, 30), kind: (X.form && X.form.kind) || (X.profile || {}).kind || '導師' }; return X.form; }
+  function applyHtml(A, L, I, N, U, dis) {
+    var p = X.profile || {}, f = X.form; if (p.appliedAt && !p.rejected && !f) return '<p class="text-sm font-bold">申請已送出，等待開通</p><p class="' + N + '">' + esc(p.name) + '　' + esc(p.school) + '　' + esc(p.kind) + '</p><p class="' + N + '">陳老師開通後，這裡會自動變成可以使用。等待時，原本的功能都能照常用。</p><button type="button" data-cx="edit" class="self-start ' + U + '"' + dis + '>修改申請資料</button>';
+    var v = f || { name: p.name || X.user.displayName || '', school: p.school || '', kind: p.kind || '導師' };
+    return (p.rejected ? '<p class="text-sm font-bold" style="color:#c0392b">這次申請沒有通過。請確認姓名和學校後，再送一次。</p>' : '') + '<p class="text-sm font-bold">申請使用雲端同步</p><p class="' + N + '">填好送出，陳老師確認後就會開通。這些資料只用來確認申請人是老師。</p><label class="flex flex-col gap-1 ' + N + '">姓名<input data-f="nm" maxlength="20" autocomplete="name" value="' + esc(v.name) + '" class="' + I + '"></label><label class="flex flex-col gap-1 ' + N + '">學校（請寫縣市和全名）<input data-f="sc" maxlength="30" placeholder="例如：金門縣○○國小" value="' + esc(v.school) + '" class="' + I + '"></label><div class="flex gap-2">' + ['導師', '科任', '其他'].map(function (x) { return '<button type="button" data-cx="kind" data-v="' + x + '" aria-pressed="' + (v.kind === x) + '" class="' + (v.kind === x ? A : L) + ' flex-1"' + dis + '>' + x + '</button>'; }).join('') + '</div><button type="button" data-cx="apply" class="' + A + ' w-full"' + dis + '>送出申請</button>'; }
   async function refresh() {
     var u = X.user; if (!u) return;
-    try { var p = await X.api.getProfile(u.uid); if (!p) { await X.api.makeProfile(u.uid, u); p = await X.api.getProfile(u.uid); } var cs = await X.api.myClasses(u.uid); if (X.user !== u) return; X.profile = p; X.classes = cs; X.err = '';
+    try { var p = await X.api.getProfile(u.uid); if (!p) { await X.api.makeProfile(u.uid, u); p = await X.api.getProfile(u.uid); } var cs = await X.api.myClasses(u.uid); if (X.user !== u) return; X.profile = p; X.classes = cs; X.err = ''; watchMe();
       var cur = gj(CUR), off = cur && cur.id === '-', id = cur && !off && cur.id, dash = gj('cd-next-class'), c = X.classes.find(function (x) { return x.id === id; }) || (!off && ((dash && X.classes.find(function (x) { return x.id === dash.id; })) || (X.classes.length === 1 ? X.classes[0] : null)));
       if (X.S && !X.classes.some(function (x) { return x.id === X.S.cid; })) drop(); if (c && !X.S) use(c);
     } catch (e) { X.err = msg(e); clearTimeout(X.rt); X.rt = setTimeout(function () { if (X.user === u && !X.S) refresh(); }, 15000); } draw();
   }
   async function boot() { if (X.st !== 'off' && X.st !== 'fail') return; X.st = 'loading'; draw(); try { await load(); } catch (e) { X.st = 'fail'; draw(); return; }
-    X.api.onUser(function (u) { if (!u && X.user) snapOut(X.user.uid); X.user = u || null; if (!u && ask && ask.close) ask.close(null); X.profile = null; X.classes = []; X.st = u ? 'in' : 'out'; if (!u) drop(); draw(); if (u) refresh(); }); }
+    X.api.onUser(function (u) { if (!u && X.user) snapOut(X.user.uid); X.user = u || null; if (!u && ask && ask.close) ask.close(null); X.profile = null; X.classes = []; X.form = null; watchMe(); X.st = u ? 'in' : 'out'; if (!u) drop(); draw(); if (u) refresh(); }); }
   async function act(fn) { if (X.busy) return; X.busy = true; X.err = ''; draw(); try { await fn(); } catch (e) { X.err = msg(e); } X.busy = false; draw(); }
   /* ---------- 畫面 ---------- */
   function toast(t) { var d = document.createElement('div'); d.textContent = t; d.style.cssText = 'position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9998;width:max-content;max-width:min(92vw,520px);padding:12px 20px;border-radius:16px;background:rgba(40,30,24,.94);color:#fff;font:600 15px/1.5 sans-serif'; document.body.appendChild(d); setTimeout(function () { d.remove(); }, 4200); }
@@ -330,11 +340,12 @@ BCJ.role('app');
       return h + (X.mail ? '<div class="flex flex-col gap-2"><input data-f="mail" type="email" autocomplete="username" placeholder="Email" class="' + I + '"><input data-f="pw" type="password" autocomplete="current-password" placeholder="密碼（至少 6 個字）" class="' + I + '"><div class="flex gap-2"><button type="button" data-cx="login" class="' + L + ' flex-1"' + dis + '>登入</button><button type="button" data-cx="signup" class="' + L + ' flex-1"' + dis + '>註冊新帳號</button></div></div>' : '<button type="button" data-cx="mail" class="self-center ' + U + '">改用 Email 登入</button>'); }
     h = '<div class="flex items-center justify-between gap-2"><span class="min-w-0 truncate text-sm font-semibold">' + esc(X.user.email || X.user.displayName) + '</span><button type="button" data-cx="out" class="shrink-0 ' + U + '"' + dis + '>登出</button></div>';
     if (!X.profile) return h + (err || '<p class="' + N + '">讀取帳號資料中…</p>');
-    if (!approved()) return h + '<p class="' + N + '">帳號<b>等待開通</b>中。陳老師開通後，按「重新整理」就能選班級。</p><button type="button" data-cx="reload" class="' + L + ' self-start"' + dis + '>重新整理</button>' + err;
+    if (!approved()) return h + applyHtml(A, L, I, N, U, dis) + err;
     h += X.classes.map(function (c) { var on = X.S && X.S.cid === c.id, sub = c.subj && c.subj[X.user.uid]; return '<button type="button" data-cx="use" data-v="' + esc(c.id) + '" aria-pressed="' + !!on + '" class="flex min-h-11 items-center justify-between gap-2 rounded-[12px] px-4 py-2 text-left text-sm font-bold ' + ((on ? C.y : C.l) || '') + '"><span class="min-w-0 truncate">' + esc(c.name) + (sub ? '（科任）' : '') + '</span><span class="shrink-0 text-xs font-semibold opacity-80">' + (on ? (X.sync === 'ok' ? '已同步' : X.sync === 'wait' ? '等網路補送' : '同步中…') : '使用這個班') + '</span></button>'; }).join('');
     if (X.S) h += '<p class="' + N + '">作業登記、訂正和座號會同步到登入同一班的裝置。邀請碼同步先暫停，按「停止同步」就會恢復。</p><button type="button" data-cx="stop" class="' + L + ' self-start">停止同步</button>';
     else if (!X.classes.length) h += '<p class="' + N + '">還沒有雲端班級，先建立一個；儀表板會看到同一個班。</p>';
-    if (X.make || !X.classes.length) h += '<div class="flex flex-wrap gap-2"><input data-f="name" maxlength="20" placeholder="班級名稱" class="' + I + '" style="flex:2 1 140px"><input data-f="num" type="number" inputmode="numeric" min="1" max="50" placeholder="人數" class="' + I + '" style="flex:1 1 80px"><button type="button" data-cx="new" class="' + A + '"' + dis + '>建立班級</button></div>';
+    if (full()) h += '<p class="' + N + '">已經建立 ' + MAX + ' 個班，這是每個帳號的上限。加入導師的班不算在內。</p>';
+    else if (X.make || !X.classes.length) h += '<div class="flex flex-wrap gap-2"><input data-f="name" maxlength="20" placeholder="班級名稱" class="' + I + '" style="flex:2 1 140px"><input data-f="num" type="number" inputmode="numeric" min="1" max="50" placeholder="人數" class="' + I + '" style="flex:1 1 80px"><button type="button" data-cx="new" class="' + A + '"' + dis + '>建立班級</button></div>';
     else h += '<button type="button" data-cx="make" class="self-center ' + U + '">建立另一個雲端班級</button>';
     return h + err;
   }
@@ -343,9 +354,11 @@ BCJ.role('app');
       if (k === 'google') act(function () { return X.api.google(); }); else if (k === 'mail') { X.mail = true; draw(); } else if (k === 'make') { X.make = true; draw(); } else if (k === 'boot') boot();
       else if (k === 'login' || k === 'signup') { var m = f('mail'), p = f('pw'); if (!m || !p) { X.err = '請輸入 Email 和密碼'; return draw(); } act(function () { return X.api[k](m, p); }); }
       else if (k === 'out') { if (!t.dataset.ok) { t.dataset.ok = 1; t.textContent = '再按一次登出（這台的儀表板也會登出）'; setTimeout(function () { if (t.isConnected) { delete t.dataset.ok; t.textContent = '登出'; } }, 4000); return; } act(function () { return X.api.logout(); }); }
+      else if (k === 'kind') { keep(f); X.form.kind = t.dataset.v; X.err = ''; draw(); } else if (k === 'edit') { var q0 = X.profile || {}; X.form = { name: q0.name || '', school: q0.school || '', kind: q0.kind || '導師' }; draw(); }
+      else if (k === 'apply') { var z = keep(f); if (!z.name || !z.school) { X.err = '請填姓名和學校'; return draw(); } act(async function () { await X.api.setP('users/' + X.user.uid, { name: z.name, school: z.school, kind: z.kind, appliedAt: Date.now(), rejected: false }, true); X.form = null; await refresh(); }); }
       else if (k === 'reload') act(refresh); else if (k === 'use') { var c = X.classes.find(function (x) { return x.id === t.dataset.v; }); if (c) use(c); }
       else if (k === 'stop') { drop(); sj(CUR, { id: '-' }); draw(); toast('已停止同步，作業都還留在這台'); }
-      else if (k === 'new') { var n = f('name'), q = Math.round(+f('num')); if (!n || !(q >= 1 && q <= 50)) { X.err = '請輸入班級名稱和人數（1～50）'; return draw(); } act(async function () { var id = await X.api.newClass(X.user.uid, n); X.classes.push({ id: id, name: n, owner: X.user.uid, members: [X.user.uid] }); X.make = false; X.n0 = q; use(X.classes[X.classes.length - 1]); }); } });
+      else if (k === 'new') { if (full()) { X.err = '每個帳號最多建立 ' + MAX + ' 個班'; return draw(); } var n = f('name'), q = Math.round(+f('num')); if (!n || !(q >= 1 && q <= 50)) { X.err = '請輸入班級名稱和人數（1～50）'; return draw(); } act(async function () { var id = await X.api.newClass(X.user.uid, n); X.classes.push({ id: id, name: n, owner: X.user.uid, members: [X.user.uid] }); X.make = false; X.n0 = q; use(X.classes[X.classes.length - 1]); }); } });
     draw(); boot(); };
   window.__bcCx = X; setTimeout(boot, 1200);
 })();
