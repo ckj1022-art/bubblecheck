@@ -60,7 +60,7 @@
    BCJ：訂正紀錄本。每位同學的每份作業記一個數字：正的＝那個時間訂正好了、負的＝那個時間收回了，永遠以比較新的為準。
         加點完全照這本算：同一筆收到幾次都只有一點，少收到的之後補上也不會漏。存在這台電腦（cd-bcj:班級），登入雲端就和其他裝置互補。
    BcSync：訂正板的作業和紀錄本一起和雲端同步。用「上次同步的樣子」比對，兩邊各自新增、訂正的都會留下；沒網路就先留在這台，連上再補送。 */
-var CD_SYNC_V = 3;   // 同步規則的版本：雲端比這台新，代表這台還是舊程式，要先重新整理
+var CD_SYNC_V = 4;   // 同步規則的版本：雲端比這台新，代表這台還是舊程式，要先重新整理
 var BCJ = (function () {
   var KEEP = 30 * 864e5, K = function (c) { return 'cd-bcj:' + c; }, SK = function (c) { return 'cd-bcsnap:' + c; };
   function get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
@@ -170,18 +170,41 @@ function BcSync(o) {
   function soon() { if (soonT || S.off) return; soonT = true; if (!chan) { chan = new MessageChannel(); chan.port1.onmessage = run; } chan.port2.postMessage(0); }   // 不用計時器：網頁被切到背景也不會變慢
   var online = function () { S.bad = 0; soon(); }; window.addEventListener('online', online);
   var iv = setInterval(function () { if (!S.bad) soon(); }, 20000);
-  return { soon: soon, st: function () { return S.st; }, lead: function () { return S.lead; }, setLead: function (v) { S.lead = v; if (v) { loadRec(); soon(); } },
+  return { soon: soon, kick: online, st: function () { return S.st; }, lead: function () { return S.lead; }, setLead: function (v) { S.lead = v; if (v) { loadRec(); soon(); } },
     seats: function (d) { S.seats = d; S.s1 = true; soon(); },
     checks: function (d) { S.ck = d; S.s2 = true; var L = o.read(); if (L && BCJ.fromDoc(L.id, d) && o.onJ) o.onJ(); soon(); },
     forget: function () { S.rec = {}; saveRec(); }, stop: function () { S.off = true; clearInterval(iv); clearTimeout(S.rt); window.removeEventListener('online', online); } };
 }
+/* ===== 同步共用（儀表板和 Bubble Check 用同一份）=====
+   cdT：下一個時間記號。一定比「知道的最新一筆」還大，電腦時鐘快慢不準也不會搞錯先後。
+   cdSnap：讀雲端文件。沒網路時 Firebase 會先回「沒有這份資料」，那是還不知道，不是雲端真的沒有（undefined＝還不知道，不處理）。
+   cdWatch：聽一份雲端文件。開機時沒網路、連上後才確定「雲端真的沒有」，Firebase 預設不會再通知，這裡補聽那一下。
+   cdKeep：監聽雲端。通知斷掉（網路、額度、權限）會自己重新接上，不會整天收不到。 */
+function cdT(p) { return Math.max(Date.now(), (Math.abs(+p) || 0) + 1); }
+function cdSnap(s) { return s.exists() ? s.data() : s.metadata && s.metadata.fromCache ? undefined : null; }
+function cdWatch(f, ref, next, err) {
+  var x = null, un = f.onSnapshot(ref, function (s) { var d = cdSnap(s); if (d !== undefined) { drop(); next(d); return; }
+    if (!x) x = f.onSnapshot(ref, { includeMetadataChanges: true }, function (s2) { var e = cdSnap(s2); if (e === undefined || !x) return; drop(); next(e); }, function () {}); }, err);
+  function drop() { var u = x; x = null; if (u) u(); }
+  return function () { drop(); un(); };
+}
+var CDK = { lost: {}, live: [], kick: function () { CDK.live.slice().forEach(function (f) { f(); }); } };
+function cdKeep(name, sub, next, err) {
+  var off = false, un = null, k = 0, t = 0, id = name + '#' + Math.random().toString(36).slice(2, 7);
+  function stop() { var u = un; un = null; try { if (u) u(); } catch (e) {} }
+  function again(ms) { clearTimeout(t); t = setTimeout(go, ms); }
+  function go() { clearTimeout(t); if (off) return; stop(); try { un = sub(function (d) { if (off || d === undefined) return; k = 0; delete CDK.lost[id]; next(d); }, function (e) { if (off) return; CDK.lost[id] = { n: name, at: Date.now(), code: (e && e.code) || '' }; if (err) try { err(e); } catch (x) {} k++; again(Math.min(60000, 1500 * Math.pow(2, k))); }); } catch (e) { CDK.lost[id] = { n: name, at: Date.now(), code: 'sub' }; again(8000); } }
+  var kick = function () { if (CDK.lost[id]) { k = 0; go(); } }; CDK.live.push(kick); go();
+  return function () { off = true; clearTimeout(t); delete CDK.lost[id]; CDK.live = CDK.live.filter(function (f) { return f !== kick; }); stop(); };
+}
+window.addEventListener('online', function () { CDK.kick(); });
 /* ===== Bubble Check 測試版：Google 登入、選班級，和班級儀表板用同一個帳號、同一個雲端班級 =====
    沒登入時完全不影響原本的功能；登入並選好班級後，邀請碼同步先暫停，改用這個班級同步。 */
 BCJ.role('app');
 (function () {
   var FB = { apiKey: 'AIzaSyASHVXOoiGzcmmRjuaiQNQIO0oOyYMwSbE', authDomain: 'classdashboard-next.firebaseapp.com', projectId: 'classdashboard-next', storageBucket: 'classdashboard-next.firebasestorage.app', messagingSenderId: '387172022877', appId: '1:387172022877:web:bafe2c3cb81697d3e82bb4' };
   var CUR = 'cd-bc-class';
-  var X = { st: 'off', user: null, profile: null, classes: [], err: '', busy: false, api: null, S: null, sync: 'off', mail: false, make: false }, boxes = [], prev = null, ext = false, roster = null, rosterOk = false;
+  var X = { st: 'off', user: null, profile: null, classes: [], err: '', busy: false, api: null, S: null, sync: 'off', mail: false, make: false }, boxes = [], rAt = 0, prev = null, ext = false, roster = null, rosterOk = false;
   var gj = function (k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, sj = function (k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var sig = function (c) { return c.students.map(function (s) { return s.id; }).sort(function (a, b) { return a - b; }).join(); };
@@ -201,7 +224,7 @@ BCJ.role('app');
   function want() { var a = []; if (roster) for (var i = 1; i <= roster.n; i++) if (roster.e.indexOf(i) < 0) a.push(i); return a; }
   function fit(c) { var w = want(), k = c.students.filter(function (s) { return w.indexOf(s.id) >= 0 || (s.tasks || []).length; }); w.forEach(function (i) { if (!k.some(function (s) { return s.id === i; })) k.push({ id: i, tasks: [] }); }); k.sort(function (a, b) { return a.id - b.id; }); return Object.assign({}, c, { students: k }); }
   function applyRoster() { var c = linked(); if (!c || !roster) return; rosterOk = true; if (sig(fit(c)) !== sig(c)) setStore(function (M) { return Object.assign({}, M, { classes: M.classes.map(function (x) { return x.id === c.id ? fit(x) : x; }) }); }); }
-  function pushRoster(o) { roster = o; return X.api.setP('classes/' + X.S.cid + '/meta/roster', { v: JSON.stringify({ n: o.n, e: o.e, a: o.a || null }), at: Date.now() }); }
+  function pushRoster(o) { roster = o; return X.api.setP('classes/' + X.S.cid + '/meta/roster', { v: JSON.stringify({ n: o.n, e: o.e, a: o.a || null }), at: cdT(rAt) }); }
   function seats(a, b) { var S = X.S; if (!S || !rosterOk || !roster) return; var o = a.classes.find(function (c) { return c.id === S.id; }), c = b.classes.find(function (c) { return c.id === S.id; }); if (!o) return;
     if (!c) { rosterOk = false; setTimeout(function () { if (X.S !== S) return; S.bc.forget(); link(); toast('這一班和雲端連著，不能直接刪掉。要拿掉請先在設定按「停止同步」'); }, 0); return; }
     if (sig(o) === sig(c)) return;
@@ -276,7 +299,7 @@ BCJ.role('app');
     if (role === 'own' && !gj('cd-next-class')) sj('cd-next-class', { id: c.id, name: c.name, role: 'own' });   // 這台的儀表板還沒選過班級：一起選好
     var ok = function () { return X.S === S; };
     S.un.push(X.api.onP('classes/' + c.id + '/cd/ver', function (d) { if (!ok()) return; var v = (d && +d.v) || 0; if (v < CD_SYNC_V) Promise.resolve(X.api.setP('classes/' + c.id + '/cd/ver', { v: CD_SYNC_V, at: Date.now() })).catch(function () {}); else if (v > CD_SYNC_V) { drop(); stale(); draw(); } }, function () {}));
-    S.un.push(X.api.onP('classes/' + c.id + '/meta/roster', function (d) { if (!ok()) return; var r = null; try { r = d && JSON.parse(d.v); } catch (e) {}
+    S.un.push(X.api.onP('classes/' + c.id + '/meta/roster', function (d) { if (!ok()) return; var r = null; rAt = Math.max(rAt, (d && +d.at) || 0); try { r = d && JSON.parse(d.v); } catch (e) {}
       if (r && r.n >= 1 && r.n <= 60) roster = { n: r.n, e: (r.e || []).filter(function (x) { return x >= 1 && x <= r.n; }), a: r.a || null };
       else if (!S.id && role === 'own') { var m = (gj('cd-bclink') || {})[base], t = prev.classes.find(function (x) { return x.id === m; }) || prev.classes.find(function (x) { return x.name.trim() === c.name.trim(); }) || (prev.classes.length === 1 && prev.classes[0].name !== '示範班級' ? prev.classes[0] : null), ids = t ? t.students.map(function (s) { return s.id; }) : [];
         var n = X.n0 || Math.max.apply(null, ids.concat(ids.length ? 1 : 28)), e = []; if (t && !X.n0) for (var i = 1; i <= n; i++) if (ids.indexOf(i) < 0) e.push(i); X.n0 = 0; Promise.resolve(pushRoster({ n: Math.min(50, n), e: e, a: null })).catch(function () {}); }
@@ -293,16 +316,17 @@ BCJ.role('app');
   }
   window.addEventListener('storage', function (e) { if (X.S && X.S.bc && (e.key || '').indexOf(BCJ.key(X.S.id)) === 0) X.S.bc.soon(); });
   /* ---------- 帳號 ---------- */
+  function tough(a) { var p = a.onP; a.onP = function (path, n, e) { return cdKeep(path, function (x, y) { return p(path, x, y); }, n, e); }; return a; }   // 監聽斷了會自己重接
   async function load() {
-    if (X.api) return X.api; if (window.__CDX_MOCK__) return (X.api = await window.__CDX_MOCK__());
+    if (X.api) return X.api; if (window.__CDX_MOCK__) return (X.api = tough(await window.__CDX_MOCK__()));
     var b = 'https://www.gstatic.com/firebasejs/10.12.2/', r = await Promise.all([import(b + 'firebase-app.js'), import(b + 'firebase-auth.js'), import(b + 'firebase-firestore.js')]), a = r[0], au = r[1], f = r[2];
     var app = a.getApps().find(function (x) { return x.name === 'cd-next'; }) || a.initializeApp(FB, 'cd-next'), auth = au.getAuth(app), db = f.getFirestore(app), D = function (p) { return f.doc.apply(null, [db].concat(p.split('/'))); };   // 名稱和儀表板一樣：同一個瀏覽器登入一次，兩邊都是登入狀態
-    return (X.api = { onUser: function (cb) { return au.onAuthStateChanged(auth, cb); }, google: function () { return au.signInWithPopup(auth, new au.GoogleAuthProvider()); }, login: function (e, p) { return au.signInWithEmailAndPassword(auth, e, p); }, signup: function (e, p) { return au.createUserWithEmailAndPassword(auth, e, p); }, logout: function () { return au.signOut(auth); },
+    return (X.api = tough({ onUser: function (cb) { return au.onAuthStateChanged(auth, cb); }, google: function () { return au.signInWithPopup(auth, new au.GoogleAuthProvider()); }, login: function (e, p) { return au.signInWithEmailAndPassword(auth, e, p); }, signup: function (e, p) { return au.createUserWithEmailAndPassword(auth, e, p); }, logout: function () { return au.signOut(auth); },
       getProfile: async function (u) { var s = await f.getDoc(D('users/' + u)); return s.exists() ? s.data() : null; }, makeProfile: function (u, x) { return f.setDoc(D('users/' + u), { email: x.email || '', name: x.displayName || '', approved: false, createdAt: f.serverTimestamp() }); },
-      myClasses: async function (u) { return (await f.getDocs(f.query(f.collection(db, 'classes'), f.where('members', 'array-contains', u)))).docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }); },
+      myClasses: async function (u) { return (await f.getDocsFromServer(f.query(f.collection(db, 'classes'), f.where('members', 'array-contains', u)))).docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }); },
       newClass: async function (u, n) { return (await f.addDoc(f.collection(db, 'classes'), { name: n, kind: 't', owner: u, members: [u], createdAt: f.serverTimestamp() })).id; },
-      setP: function (p, d, m) { return f.setDoc(D(p), d, m ? { merge: true } : {}); }, onP: function (p, n, e) { return f.onSnapshot(D(p), function (s) { n(s.exists() ? s.data() : null); }, e); },
-      txM: function (ps, fn) { return f.runTransaction(db, async function (tx) { var rs = ps.map(D), d = []; for (var i = 0; i < rs.length; i++) { var s = await tx.get(rs[i]); d.push(s.exists() ? s.data() : null); } var o = fn(d); rs.forEach(function (r, i) { if (o[i]) tx.set(r, o[i], { merge: true }); }); return o; }); } });
+      setP: function (p, d, m) { return f.setDoc(D(p), d, m ? { merge: true } : {}); }, onP: function (p, n, e) { return cdWatch(f, D(p), n, e); },
+      txM: function (ps, fn) { return f.runTransaction(db, async function (tx) { var rs = ps.map(D), d = []; for (var i = 0; i < rs.length; i++) { var s = await tx.get(rs[i]); d.push(s.exists() ? s.data() : null); } var o = fn(d); rs.forEach(function (r, i) { if (o[i]) tx.set(r, o[i], { merge: true }); }); return o; }); } }));
   }
   function msg(e) { var c = (e && e.code) || ''; return ({ 'permission-denied': '沒有權限（帳號可能還沒開通）', 'auth/invalid-credential': 'Email 或密碼不對', 'auth/wrong-password': 'Email 或密碼不對', 'auth/user-not-found': '找不到這個帳號，請先按「註冊新帳號」', 'auth/email-already-in-use': '這個 Email 已經註冊過了，直接登入就好', 'auth/weak-password': '密碼至少要 6 個字', 'auth/invalid-email': 'Email 格式不對', 'auth/popup-closed-by-user': '登入視窗被關掉了，請再按一次', 'auth/cancelled-popup-request': '登入視窗被關掉了，請再按一次', 'auth/popup-blocked': '瀏覽器擋住了登入視窗，請允許彈出視窗後再按一次', 'auth/network-request-failed': '網路連不上，請稍後再試', 'unavailable': '網路連不上，請稍後再試', 'auth/unauthorized-domain': '這個網址還沒開放登入' })[c] || ('發生錯誤：' + (c || (e && e.message) || e)); }
   function approved() { return !!(X.profile && X.profile.approved) || X.classes.length > 0; }   // 已經是某個班的老師，就一定開通過；能不能建立班級由雲端規則把關
@@ -323,13 +347,18 @@ BCJ.role('app');
       if (X.S && !X.classes.some(function (x) { return x.id === X.S.cid; })) drop(); if (c && !X.S) use(c);
     } catch (e) { X.err = msg(e); clearTimeout(X.rt); X.rt = setTimeout(function () { if (X.user === u && !X.S) refresh(); }, 15000); } draw();
   }
-  async function boot() { if (X.st !== 'off' && X.st !== 'fail') return; X.st = 'loading'; draw(); try { await load(); } catch (e) { X.st = 'fail'; draw(); return; }
+  async function boot() { if (X.st !== 'off' && X.st !== 'fail') return; X.st = 'loading'; draw(); try { await load(); } catch (e) { X.st = 'fail'; X.tn = (X.tn || 0) + 1; clearTimeout(X.tt); X.tt = setTimeout(function () { if (X.st === 'fail') boot(); }, Math.min(60000, 4000 * X.tn)); draw(); pill(); return; }
     X.api.onUser(function (u) { if (!u && X.user) snapOut(X.user.uid); X.user = u || null; if (!u && ask && ask.close) ask.close(null); X.profile = null; X.classes = []; X.form = null; watchMe(); X.st = u ? 'in' : 'out'; if (!u) drop(); draw(); if (u) refresh(); }); }
   async function act(fn) { if (X.busy) return; X.busy = true; X.err = ''; draw(); try { await fn(); } catch (e) { X.err = msg(e); } X.busy = false; draw(); }
   /* ---------- 畫面 ---------- */
   function toast(t) { var d = document.createElement('div'); d.textContent = t; d.style.cssText = 'position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9998;width:max-content;max-width:min(92vw,520px);padding:12px 20px;border-radius:16px;background:rgba(40,30,24,.94);color:#fff;font:600 15px/1.5 sans-serif'; document.body.appendChild(d); setTimeout(function () { d.remove(); }, 4200); }
   function stale() { var d = document.createElement('div'); d.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9998;display:flex;gap:12px;align-items:center;width:max-content;max-width:92vw;padding:12px 16px;border-radius:16px;background:#7a3b10;color:#fff;font:600 15px/1.5 sans-serif'; d.innerHTML = '<span>Bubble Check 有新版，這台先暫停同步。</span><button type="button" style="padding:8px 14px;border-radius:12px;background:#ffd98a;color:#4a2608;font-weight:700;white-space:nowrap">重新整理</button>'; d.querySelector('button').onclick = function () { location.reload(); }; document.body.appendChild(d); }
-  function pill() { var on = X.S && X.sync === 'wait', d = document.getElementById('cxPill'); if (!on) { if (d) d.remove(); return; } if (d) return; d = document.createElement('div'); d.id = 'cxPill'; d.textContent = '還沒送到雲端：已存在這台，連上網路會自動補送'; d.style.cssText = 'position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:9997;width:max-content;max-width:92vw;padding:7px 16px;border-radius:999px;background:#7a3b10;color:#fff;font:600 13px/1.4 sans-serif;pointer-events:none'; document.body.appendChild(d); }
+  function pillText() {   // 用過雲端班級的這台，現在沒辦法同步：一定要讓老師看到
+    var c = gj(CUR); if (X.S) { X.p0 = 0; return X.sync === 'wait' ? '還沒送到雲端：已存在這台，連上網路會自動補送' : ''; } if (!c || !c.id || c.id === '-' || ask) { X.p0 = 0; return ''; }
+    if (X.st === 'out') return '沒登入：這台的登記不會傳到別台。到「設定」登入'; if (X.st === 'in' && X.profile && !X.err) return ''; if (!X.p0) X.p0 = Date.now(); return Date.now() - X.p0 > 8000 ? '還沒連上雲端：登記先存在這台，連上會自動補送' : ''; }
+  setInterval(function () { pill(); }, 3000);
+  function pill() { var on = pillText(), d = document.getElementById('cxPill'); if (!on || X.hide === on) { if (d) d.remove(); return; } if (d) { if (d.textContent !== on) d.textContent = on; return; } d = document.createElement('div'); d.id = 'cxPill'; d.title = '點一下先收起來'; d.onclick = function () { X.hide = d.textContent; d.remove(); }; d.textContent = on; d.style.cssText = 'position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:9997;width:max-content;max-width:92vw;padding:7px 16px;border-radius:999px;background:#7a3b10;color:#fff;font:600 14px/1.4 sans-serif;cursor:pointer'; document.body.appendChild(d); }
+  window.addEventListener('online', function () { X.tn = 0; if (X.st === 'fail') boot(); else if (X.st === 'in' && !X.S) refresh(); });
   var inApp = /\bLine\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent);
   function html() {
     var C = window.__bcCls || {}, R = 'h-11 whitespace-nowrap rounded-[12px] px-4 text-sm font-bold [[data-theme-ui=ios]_&]:rounded-full [[data-theme-ui=bloom]_&]:rounded-full [[data-theme-ui=ocean]_&]:rounded-full ', A = R + (C.a || ''), L = R + (C.l || ''), I = 'h-11 min-w-0 rounded-[12px] px-3 text-sm select-text ' + (C.i || ''), N = 'text-xs leading-relaxed ' + (C.n || ''), U = 'text-xs font-semibold underline decoration-dotted underline-offset-4 ' + (C.n || ''), dis = X.busy ? ' disabled' : '', err = X.err ? '<p class="text-sm font-bold" style="color:#c0392b">' + esc(X.err) + '</p>' : '', h = '';
