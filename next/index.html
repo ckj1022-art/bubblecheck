@@ -6,8 +6,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>(function () {   // 語言：中文（預設）／English，和班級儀表板用同一個設定
   var k = 'cd-lang', l = ''; try { var m = /[?&]lang=(en|zh)\b/.exec(location.search); if (m) localStorage.setItem(k, m[1]); l = localStorage.getItem(k) || ''; if (!l && !localStorage.length && !/\bzh/i.test((navigator.languages || [navigator.language]).join()) && !/Taipei|Hong_Kong|Macau|Shanghai/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '')) { l = 'en'; localStorage.setItem(k, l); } } catch (e) {}
-  window.CD_LANG = l === 'en' ? 'en' : 'zh'; if (l === 'en') { document.documentElement.lang = 'en'; document.documentElement.classList.add('lang-en'); document.write('<script src="en/en.js?v=863234d1"><\/script>'); }
+  window.CD_LANG = l === 'en' ? 'en' : 'zh'; window.CD_EN = 'en/en.js?v=37a19341'; if (l === 'en') { document.documentElement.lang = 'en'; document.documentElement.classList.add('lang-en'); document.write('<script src="' + window.CD_EN + '"><\/script>'); }
   window.addEventListener('storage', function (e) { if (e.key === k && (e.newValue === 'en' ? 'en' : 'zh') !== window.CD_LANG && window.top === window) location.reload(); });
+  /* 切換語言：先蓋上過場畫面、把英文字典下載好，再重新打開；新的一頁畫好才掀開 */
+  window.bcVeil = function (tx) { var d = document.getElementById('cdBoot'); if (!d) { d = document.createElement('div'); d.id = 'cdBoot'; d.setAttribute('data-noi18n', ''); d.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#071B2C;color:#F1F5F4;font-size:16px;letter-spacing:.12em'; d.innerHTML = '<style>@keyframes bcSpin{to{transform:rotate(360deg)}}</style><i style="width:56px;height:56px;border-radius:50%;background:conic-gradient(#70D6BD,rgba(255,255,255,.12) 70%);-webkit-mask:radial-gradient(closest-side,transparent 84%,#000 86%);mask:radial-gradient(closest-side,transparent 84%,#000 86%);animation:bcSpin 1s linear infinite"></i><span></span>'; document.body.appendChild(d); } d.lastChild.textContent = tx; return d; };
+  window.bcLang = function (v) { v = v === 'en' ? 'en' : 'zh'; var en = v === 'en', nx = en ? 'Switching to English…' : '正在切換成中文…'; window.CD_GOING = 1; try { localStorage.setItem(k, v); sessionStorage.setItem('bc-go', nx); } catch (e) {} window.bcVeil(window.CD_LANG === 'en' ? 'Switching to Chinese…' : en ? '正在切換成英文…' : nx);
+    var gone = 0, go = function () { if (gone) return; gone = 1; var u = new URL(location.href); if (u.searchParams.has('lang')) { u.searchParams.delete('lang'); location.replace(u); } else location.reload(); }, paint = new Promise(function (r) { setTimeout(r, 90); }); Promise.all([paint, en ? fetch(window.CD_EN).then(function (r) { return r.text(); }).catch(function () {}) : 0]).then(go); setTimeout(go, 6000); };
+  document.addEventListener('DOMContentLoaded', function () { if (!document.getElementById('cdBoot')) return; var t0 = Date.now(), t = setInterval(function () { if (Date.now() - t0 < 4000 && (document.getElementById('boot') || (window.CD_LANG === 'en' && window.cdI18n && !document.documentElement.classList.contains('en-ok')))) return; clearInterval(t); setTimeout(function () { var d = document.getElementById('cdBoot'); if (d && !window.CD_GOING) d.remove(); }, 120); }, 60); });
 })(); if (!window.cdTr) window.cdTr = function (s) { return s; };</script>
 <title>Bubble Check 作業訂正板（測試版）</title>
 <meta name="theme-color" content="#CDEBB6">
@@ -56,6 +61,7 @@
 </script>
 </head>
 <body>
+<script>try { var g = sessionStorage.getItem('bc-go'); if (g) { sessionStorage.removeItem('bc-go'); window.bcVeil(g); } } catch (e) {}</script>
 <div id="root"><div id="boot">載入 Bubble Check…</div></div>
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
@@ -385,7 +391,7 @@ BCJ.role('app');
   }
   function draw() { boxes = boxes.filter(function (b) { return b.isConnected; }); boxes.forEach(function (b) { var h = html() + '<div data-noi18n style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px"><b style="font-size:14px">Language 語言</b>' + [['zh', '中文'], ['en', 'English']].map(function (x) { return '<button type="button" data-cx="lang" data-v="' + x[0] + '" style="min-height:40px;padding:0 16px;border-radius:12px;font-weight:700;font-size:14px;background:' + (window.CD_LANG === x[0] ? 'rgba(76,199,154,.32)' : 'rgba(128,128,128,.16)') + '">' + x[1] + '</button>'; }).join('') + '</div>'; if (b._h === h) return; var v = {}; b.querySelectorAll('[data-f]').forEach(function (i) { v[i.dataset.f] = i.value; }); b._h = h; b.innerHTML = h; b.querySelectorAll('[data-f]').forEach(function (i) { if (v[i.dataset.f]) i.value = v[i.dataset.f]; }); }); }
   window.__bcBox = function (el) { if (!el || boxes.indexOf(el) >= 0) return; boxes.push(el); el.addEventListener('click', function (e) { var t = e.target.closest('[data-cx]'); if (!t || !el.contains(t)) return; var k = t.dataset.cx, f = function (n) { return ((el.querySelector('[data-f=' + n + ']') || {}).value || '').trim(); };
-      if (k === 'lang') { try { localStorage.setItem('cd-lang', t.dataset.v); } catch (e) {} var u = new URL(location.href); u.searchParams.delete('lang'); if (u.href === location.href) location.reload(); else location.replace(u); return; }
+      if (k === 'lang') { window.bcLang(t.dataset.v); return; }
       if (k === 'google') act(function () { return X.api.google(); }); else if (k === 'mail') { X.mail = true; draw(); } else if (k === 'make') { X.make = true; draw(); } else if (k === 'boot') boot();
       else if (k === 'login' || k === 'signup') { var m = f('mail'), p = f('pw'); if (!m || !p) { X.err = '請輸入 Email 和密碼'; return draw(); } act(function () { return X.api[k](m, p); }); }
       else if (k === 'out') { if (!t.dataset.ok) { t.dataset.ok = 1; t.textContent = '再按一次登出（這台的儀表板也會登出）'; setTimeout(function () { if (t.isConnected) { delete t.dataset.ok; t.textContent = '登出'; } }, 4000); return; } act(function () { return X.api.logout(); }); }
