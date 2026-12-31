@@ -1,0 +1,1 @@
+HD("s_rug",{"n":"海浪地毯","t":"de","m":[{"i":"AAABAAIAAQADAAIA","p":"svMqAB33svMqAOMITgwqAB33TgwqAOMI","n":"AH8AAH8AAH8AAH8A","u":"AAAACAAAAAAACAAIAAgAAA==","map":16,"al":1}],"bx":[-0.9,0.012,-0.65,0.9,0.012,0.65]});

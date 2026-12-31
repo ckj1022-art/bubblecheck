@@ -1,0 +1,1 @@
+HD("r_rug",{"n":"花紋織毯","t":"de","m":[{"i":"AAABAAIAAQADAAIA","p":"VPIqAG72VPIqAJIJrA0qAG72rA0qAJIJ","n":"AH8AAH8AAH8AAH8A","u":"AAAACAAAAAAACAAIAAgAAA==","map":14,"al":1}],"bx":[-1,0.012,-0.7,1,0.012,0.7]});

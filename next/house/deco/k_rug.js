@@ -1,0 +1,1 @@
+HD("k_rug",{"n":"海棠花磚毯","t":"de","m":[{"i":"AAABAAIAAQADAAIA","p":"YfQqAGH0YfQqAJ8LnwsqAGH0nwsqAJ8L","n":"AH8AAH8AAH8AAH8A","u":"AAAACAAAAAAACAAIAAgAAA==","map":15,"al":1}],"bx":[-0.85,0.012,-0.85,0.85,0.012,0.85]});

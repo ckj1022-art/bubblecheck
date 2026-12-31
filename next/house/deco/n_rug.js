@@ -1,0 +1,1 @@
+HD("n_rug",{"n":"鵝卵石地毯","t":"de","m":[{"i":"AAABAAIAAQADAAIA","p":"A/MqAB33A/MqAOMI/QwqAB33/QwqAOMI","n":"AH8AAH8AAH8AAH8A","u":"AAAACAAAAAAACAAIAAgAAA==","map":12,"al":1}],"bx":[-0.95,0.012,-0.65,0.95,0.012,0.65]});

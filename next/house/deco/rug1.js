@@ -1,0 +1,1 @@
+HD("rug1",{"n":"編織圓地毯","t":"de","m":[{"i":"AAABAAIAAQADAAIA","p":"VPIqAFTyVPIqAKwNrA0qAFTyrA0qAKwN","n":"AH8AAH8AAH8AAH8A","u":"AAAACAAAAAAACAAIAAgAAA==","map":23,"al":1}],"bx":[-1,0.012,-1,1,0.012,1]});

@@ -1,0 +1,1 @@
+HD("rug3",{"n":"柚子地毯","t":"de","m":[{"i":"AAABAAIAAQADAAIA","p":"YfQqAGH0YfQqAJ8LnwsqAGH0nwsqAJ8L","n":"AH8AAH8AAH8AAH8A","u":"AAAACAAAAAAACAAIAAgAAA==","map":25,"al":1}],"bx":[-0.85,0.012,-0.85,0.85,0.012,0.85]});

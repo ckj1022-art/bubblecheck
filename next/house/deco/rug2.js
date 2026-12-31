@@ -1,0 +1,1 @@
+HD("rug2",{"n":"格子野餐墊","t":"de","m":[{"i":"AAABAAIAAQADAAIA","p":"9vAqABD19vAqAPAKCg8qABD1Cg8qAPAK","n":"AH8AAH8AAH8AAH8A","u":"AAAACAAAAAAACAAIAAgAAA==","map":24,"al":1}],"bx":[-1.1,0.012,-0.8,1.1,0.012,0.8]});

@@ -1,0 +1,1 @@
+HD("m_rug",{"n":"魔法陣地毯","t":"de","m":[{"i":"AAABAAIAAQADAAIA","p":"A/MqAAPzA/MqAP0M/QwqAAPz/QwqAP0M","n":"AH8AAH8AAH8AAH8A","u":"AAAACAAAAAAACAAIAAgAAA==","map":17,"al":1}],"bx":[-0.95,0.012,-0.95,0.95,0.012,0.95]});

@@ -1,0 +1,1 @@
+HD("c_rug",{"n":"跳格子地毯","t":"de","m":[{"i":"AAABAAIAAQADAAIA","p":"KvkqAFTyKvkqAKwN1gYqAFTy1gYqAKwN","n":"AH8AAH8AAH8AAH8A","u":"AAAACAAAAAAACAAIAAgAAA==","map":19,"al":1}],"bx":[-0.5,0.012,-1,0.5,0.012,1]});

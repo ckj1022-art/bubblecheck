@@ -1,0 +1,1 @@
+HD("j_rug",{"n":"藺草地毯","t":"de","m":[{"i":"AAABAAIAAQADAAIA","p":"svMqAMz3svMqADQITgwqAMz3TgwqADQI","n":"AH8AAH8AAH8AAH8A","u":"AAAACAAAAAAACAAIAAgAAA==","map":13,"al":1}],"bx":[-0.9,0.012,-0.6,0.9,0.012,0.6]});

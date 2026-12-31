@@ -1,0 +1,1 @@
+HD("p_rug",{"n":"環星地毯","t":"de","m":[{"i":"AAABAAIAAQADAAIA","p":"svMqALLzsvMqAE4MTgwqALLzTgwqAE4M","n":"AH8AAH8AAH8AAH8A","u":"AAAACAAAAAAACAAIAAgAAA==","map":18,"al":1}],"bx":[-0.9,0.012,-0.9,0.9,0.012,0.9]});
