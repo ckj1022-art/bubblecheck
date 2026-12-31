@@ -15,12 +15,16 @@
   document.addEventListener('DOMContentLoaded', function () { if (!document.getElementById('cdBoot')) return; var t0 = Date.now(), t = setInterval(function () { if (Date.now() - t0 < 4000 && (document.getElementById('boot') || (window.CD_LANG === 'en' && window.cdI18n && !document.documentElement.classList.contains('en-ok')))) return; clearInterval(t); setTimeout(function () { var d = document.getElementById('cdBoot'); if (d && !window.CD_GOING) d.remove(); }, 120); }, 60); });
 })(); if (!window.cdTr) window.cdTr = function (s) { return s; };</script>
 <script src="pets.js?v=15725167"></script>
+<link rel="icon" type="image/svg+xml" href="logo/icon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="logo/icon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="logo/touch-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <title>Bubble Check 作業訂正板（測試版）</title>
 <meta name="theme-color" content="#CDEBB6">
 <!-- 加到主畫面（iPhone／Android） -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Bubble Check">
+<meta name="apple-mobile-web-app-title" content="訂正板">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <!-- 分享到 FB／LINE 時的預覽卡片（網址不一樣時，改下面兩個網址） -->
 <meta property="og:type" content="website">
