@@ -223,6 +223,8 @@
 ["全班一起布置的小房間：「原本」和「原木」兩套免費，其他主題用訂正賺到的小魚乾整套買。你現在有 ","A little room the whole class decorates together. The Original and Natural sets are free; buy other themes as whole sets with fish treats earned from corrections. You have "],
 ["全班一起布置的小房間：「原本」和「原木」兩套免費，其他主題用訂正賺到的小魚乾整套買。你現在有","A little room the whole class decorates together. The Original and Natural sets are free; buy other themes as whole sets with fish treats earned from corrections. You have"],
 ["小屋準備中","Getting the house ready"],
+["打開班級儀表板","Open the class dashboard"],
+["儀表板","Dashboard"],
 ["關閉","Close"],
 ["取消","Cancel"],
 ["編輯","Edit"],
